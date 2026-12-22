@@ -162,8 +162,11 @@ def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool
             "name": tool_name,
             "description": description,
             "args_schema": _ArgsSchema,
-            "_invoke": PrivateAttr(default=_invoke),
-            "_client": PrivateAttr(default=client),
+            # No defaults here: pydantic v2 deep-copies private-attr defaults and
+            # MCPClient holds a threading.Lock (not deepcopy-able). Both are set
+            # in __init__ below instead.
+            "_invoke": PrivateAttr(),
+            "_client": PrivateAttr(),
         }
         if ConfigDict is not None:
             attrs["model_config"] = ConfigDict(arbitrary_types_allowed=True, extra="allow")
