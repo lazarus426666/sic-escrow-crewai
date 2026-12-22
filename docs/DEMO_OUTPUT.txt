@@ -1,0 +1,9 @@
+Running deterministic offline escrow lifecycle...
+
+Round-trip results:
+  sic_quote: {"amount": "1000000", "amountUsdc": "1.000000", "symbol": "USDC", "feeBps": 50, "fee": "5000", "feeUsdc": "0.005000", "workerNet": "995000", "workerNetUsdc": "0.995000", "withinSpendLimit": true, "withinTaskCap": true}
+  sic_post_task: {"dryRun": false, "wouldCall": "postTask", "call": "postTask", "spec": "Deterministic offline escrow demo task", "worker": null, "amount": "1000000", "amountUsdc": "1.000000", "deadlineUnixSeconds": "1798009611", "fee": "5000", "feeUsdc": "0.005000", "workerNet": "995000", "workerNetUsdc": "0.995000", "needsApproval": true, "signerBalance": "10000000000", "taskId": "1", "tx": "0x85be41e7b3958e8498df6112c7df7b831df18356f1c2bb301ced876e7242bdb0"}
+  sic_claim: {"dryRun": false, "taskId": "1", "tx": "0xeb1a29d632d25c164ab7efaf25d3f599006aaddb2e072143b4168b4f8bc75f0b", "status": "Assigned", "amount": "1000000"}
+  sic_submit: {"dryRun": false, "taskId": "1", "result": "done", "tx": "0xdec1c822eed1ef22c4891e0418c5c92b8d6166d88902326a11fcbdf96f17d708", "status": "Submitted", "amount": "1000000"}
+  sic_accept: {"dryRun": false, "taskId": "1", "tx": "0xf9e1016bd41c8d472187f61170fb73d79e53ab06b4eab0caa8829847e866109e", "status": "Accepted", "amount": "0"}
+  sic_read_task: {"id": "1", "poster": "0x90F79bf6EB2c4f870365E785982E1f101E93b906", "worker": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", "amount": "0", "deadline": "1798009611", "postedAt": "1797923212", "submittedAt": "1797923214", "feeBpsSnapshot": 50, "status": 5, "statusName": "Accepted", "specHash": "0x2c4dfdd327a02d4eeb66a38fb8729198e4cd4e3fc4915452095e418cf2044430", "resultHash": "0x2d9fff2a7ab727ab3a0b82110e010fa1f0255381ea4e3bdfd2157c31836189ae", "disputeReasonHash": "0x0000000000000000000000000000000000000000000000000000000000000000", "amountUsdc": "0.000000"}
