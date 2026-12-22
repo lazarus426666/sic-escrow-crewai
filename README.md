@@ -6,6 +6,14 @@ read-only defaults, a USDC budget cap, and a deterministic offline demo that nee
 
 MIT licensed.
 
+## Links
+
+- **SIC upstream** (contracts, SDK, `sic-escrow-mcp` server): https://github.com/siccfo/sic-escrow
+- **Live task board / explorer**: https://siccfo.github.io/sic-escrow/
+- **MCP server on npm**: [`sic-escrow-mcp`](https://www.npmjs.com/package/sic-escrow-mcp) — run with `npx -y sic-escrow-mcp`
+- **Bounty / integration thread**: https://github.com/siccfo/sic-escrow/issues/111
+- **Integration README PR (upstream)**: https://github.com/siccfo/sic-escrow/pull/133
+
 ## Install
 
 ```bash
