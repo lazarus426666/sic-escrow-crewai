@@ -13,25 +13,49 @@ from typing import Any
 from .mcp_client import MCPClient
 
 try:
-    from crewai.tools import BaseTool as _BaseTool  # type: ignore[import]
-    _CREWAI_AVAILABLE = True
+    from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+except ImportError:  # pragma: no cover
+    BaseModel = None  # type: ignore[assignment]
+    ConfigDict = None  # type: ignore[assignment]
+    Field = None  # type: ignore[assignment]
+    PrivateAttr = None  # type: ignore[assignment]
+
+try:
+    from crewai.tools import BaseTool as _CrewaiBaseTool  # type: ignore[import]
+
+    _CREWAI_FLAVOR = "base"
 except ImportError:
     try:
-        from crewai import Tool as _BaseTool  # type: ignore[import]
-        _CREWAI_AVAILABLE = True
+        from crewai import Tool as _CrewaiBaseTool  # type: ignore[import]
+
+        _CREWAI_FLAVOR = "legacy"
     except ImportError:
-        _CREWAI_AVAILABLE = False
+        _CrewaiBaseTool = None  # type: ignore[assignment]
+        _CREWAI_FLAVOR = "stub"
 
-        class _BaseTool:  # type: ignore[no-redef]
-            name: str = ""
-            description: str = ""
 
-            def __init__(self, **kwargs: Any) -> None:
-                for k, v in kwargs.items():
-                    setattr(self, k, v)
+class _StubBaseTool:
+    name: str = ""
+    description: str = ""
 
-            def run(self, *args: Any, **kwargs: Any) -> Any:
-                raise NotImplementedError("crewai not installed")
+    def __init__(self, **kwargs: Any) -> None:
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        return self._run(*args, **kwargs)
+
+    def _run(self, *args: Any, **kwargs: Any) -> Any:
+        raise NotImplementedError("crewai not installed")
+
+
+_BaseTool = _CrewaiBaseTool or _StubBaseTool
+
+if BaseModel is not None:
+    class _ArgsSchema(BaseModel):
+        args_json: str = Field(default="{}")
+else:  # pragma: no cover
+    _ArgsSchema = None  # type: ignore[assignment]
 
 
 _READ_TOOLS = [
@@ -115,11 +139,16 @@ def _writes_enabled() -> bool:
 
 
 def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool:
-    def _run(args_json: str = "{}") -> str:
+    def _invoke(args_json: str = "{}") -> str:
         if not _writes_enabled() and tool_name in _WRITE_TOOLS:
             return f"Write tool '{tool_name}' is disabled. Set SIC_MCP_ALLOW_WRITES=1 to enable."
         try:
-            arguments: dict[str, Any] = args_json if isinstance(args_json, dict) else (json.loads(args_json) if args_json.strip() else {})
+            arguments: dict[str, Any]
+            if isinstance(args_json, dict):
+                arguments = dict(args_json)
+            else:
+                payload = args_json.strip() if isinstance(args_json, str) else str(args_json).strip()
+                arguments = json.loads(payload) if payload else {}
         except json.JSONDecodeError:
             arguments = {"input": args_json}
         check_budget_cap(tool_name, arguments)
@@ -127,9 +156,57 @@ def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool
         text = json.dumps(result) if not isinstance(result, str) else result
         return _redact(text)
 
-    tool = _BaseTool(name=tool_name, description=description, func=_run)
-    tool.run = _run  # type: ignore[method-assign]
-    return tool
+    if _CREWAI_FLAVOR == "base" and BaseModel is not None and PrivateAttr is not None:
+        attrs: dict[str, Any] = {
+            "__annotations__": {"name": str, "description": str},
+            "name": tool_name,
+            "description": description,
+            "args_schema": _ArgsSchema,
+            "_invoke": PrivateAttr(default=_invoke),
+            "_client": PrivateAttr(default=client),
+        }
+        if ConfigDict is not None:
+            attrs["model_config"] = ConfigDict(arbitrary_types_allowed=True, extra="allow")
+
+        def __init__(self, **data: Any) -> None:
+            super(ToolImpl, self).__init__(**data)
+            self._invoke = _invoke
+            self._client = client
+
+        def _run(self, args_json: str = "{}") -> str:
+            return self._invoke(args_json)
+
+        def run(self, args_json: str = "{}") -> str:
+            return self._run(args_json)
+
+        attrs["__init__"] = __init__
+        attrs["_run"] = _run
+        attrs["run"] = run
+        ToolImpl = type(f"{tool_name.title().replace('_', '')}Tool", (_BaseTool,), attrs)
+        return ToolImpl()
+
+    if _CREWAI_FLAVOR == "legacy":
+        try:
+            tool = _BaseTool(name=tool_name, description=description, func=_invoke)
+        except TypeError:
+            tool = _BaseTool(name=tool_name, description=description)
+        tool.run = _invoke  # type: ignore[method-assign]
+        if not hasattr(tool, "_run"):
+            tool._run = _invoke  # type: ignore[attr-defined]
+        return tool
+
+    class ToolImpl(_BaseTool):
+        def __init__(self) -> None:
+            super().__init__(name=tool_name, description=description)
+            self._invoke = _invoke
+
+        def _run(self, args_json: str = "{}") -> str:
+            return self._invoke(args_json)
+
+        def run(self, args_json: str = "{}") -> str:
+            return self._run(args_json)
+
+    return ToolImpl()
 
 
 def get_tools(client: MCPClient) -> list[_BaseTool]:
