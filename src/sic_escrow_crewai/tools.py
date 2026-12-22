@@ -158,7 +158,7 @@ def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool
 
     if _CREWAI_FLAVOR == "base" and BaseModel is not None and PrivateAttr is not None:
         attrs: dict[str, Any] = {
-            "__annotations__": {"name": str, "description": str},
+            "__annotations__": {"name": str, "description": str, "args_schema": type},
             "name": tool_name,
             "description": description,
             "args_schema": _ArgsSchema,
@@ -167,6 +167,12 @@ def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool
         }
         if ConfigDict is not None:
             attrs["model_config"] = ConfigDict(arbitrary_types_allowed=True, extra="allow")
+        # pydantic v2's inspect_namespace() indexes namespace["__module__"] and
+        # reads namespace["__qualname__"] when a class object is present in the
+        # namespace; type() does not set them, so provide them explicitly.
+        cls_name = f"{tool_name.title().replace('_', '')}Tool"
+        attrs["__module__"] = __name__
+        attrs["__qualname__"] = cls_name
 
         def __init__(self, **data: Any) -> None:
             super(ToolImpl, self).__init__(**data)
@@ -182,7 +188,7 @@ def _make_tool(client: MCPClient, tool_name: str, description: str) -> _BaseTool
         attrs["__init__"] = __init__
         attrs["_run"] = _run
         attrs["run"] = run
-        ToolImpl = type(f"{tool_name.title().replace('_', '')}Tool", (_BaseTool,), attrs)
+        ToolImpl = type(cls_name, (_BaseTool,), attrs)
         return ToolImpl()
 
     if _CREWAI_FLAVOR == "legacy":
