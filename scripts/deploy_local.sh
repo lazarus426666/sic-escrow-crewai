@@ -5,49 +5,64 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ART="$REPO_ROOT/artifacts"
-UPSTREAM="${SIC_UPSTREAM_DIR:-/srv/workspace/anvil-lab/sic-escrow}"
-RPC_URL="http://127.0.0.1:8545"
+UPSTREAM="${SIC_UPSTREAM_DIR:-}"
+UPSTREAM_URL="https://github.com/siccfo/sic-escrow.git"
+UPSTREAM_PIN="834b12def092c0008672f57defca35391e0a1e04"
+RPC_URL="${SIC_RPC_URL:-http://127.0.0.1:8545}"
 ANVIL_DEPLOYER_KEY="0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-mkdir -p "$ART"
-if [[ -d "${SIC_FOUNDRY_BIN:-/srv/workspace/anvil-lab/.foundry/bin}" ]]; then export PATH="${SIC_FOUNDRY_BIN:-/srv/workspace/anvil-lab/.foundry/bin}:$PATH"; fi
-
-rpc_chain_id() {
-    cast chain-id --rpc-url "$RPC_URL" 2>/dev/null
-}
-
-CHAIN_ID=""
-if ! CHAIN_ID="$(rpc_chain_id)"; then
-    nohup anvil --silent --port 8545 >"$ART/anvil.log" 2>&1 </dev/null &
-    ANVIL_PID=$!
-    printf '%s\n' "$ANVIL_PID" >"$ART/anvil.pid"
-
-    # Poll eth_chainId for at most 30 seconds.
-    for ((attempt = 0; attempt < 300; attempt++)); do
-        if CHAIN_ID="$(rpc_chain_id)"; then
-            break
-        fi
-        if ! kill -0 "$ANVIL_PID" 2>/dev/null; then
-            break
-        fi
-        sleep 0.1
-    done
-
-    if [[ ! "$CHAIN_ID" =~ ^[0-9]+$ ]]; then
-        printf 'Anvil did not become ready on %s; see %s\n' "$RPC_URL" "$ART/anvil.log" >&2
-        exit 1
+if [[ -n "${SIC_FOUNDRY_BIN:-}" ]]; then export PATH="$SIC_FOUNDRY_BIN:$PATH"; fi
+for tool in git forge cast python3; do
+    if ! command -v "$tool" >/dev/null; then
+        printf 'Missing prerequisite: %s\n' "$tool" >&2
+        exit 2
     fi
+done
+
+# Never broadcast using the public Anvil account on a non-local endpoint.
+if [[ ! "$RPC_URL" =~ ^https?://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?/?$ ]]; then
+    echo 'SIC_RPC_URL must point to a loopback Anvil endpoint.' >&2
+    exit 2
 fi
+if ! CHAIN_ID="$(cast chain-id --rpc-url "$RPC_URL" 2>/dev/null)"; then
+    printf 'Start Anvil with default test accounts at %s and retry.\n' "$RPC_URL" >&2
+    exit 1
+fi
+if [[ "$CHAIN_ID" != 31337 && "$CHAIN_ID" != 1337 ]]; then
+    printf 'Expected Anvil chain ID 31337 or 1337; got %s.\n' "$CHAIN_ID" >&2
+    exit 1
+fi
+
+if [[ -z "$UPSTREAM" ]]; then
+    scratch="$(mktemp -d)"
+    trap 'rm -rf -- "$scratch"' EXIT
+    UPSTREAM="$scratch/sic-escrow"
+    printf 'Fetching upstream sic-escrow at %s\n' "$UPSTREAM_PIN"
+    git init --quiet "$UPSTREAM"
+    git -C "$UPSTREAM" fetch --quiet --depth 1 "$UPSTREAM_URL" "$UPSTREAM_PIN"
+    git -C "$UPSTREAM" checkout --quiet --detach FETCH_HEAD
+fi
+if [[ ! -f "$UPSTREAM/script/DeployLocal.s.sol" || ! -f "$UPSTREAM/foundry.lock" ]]; then
+    echo 'SIC_UPSTREAM_DIR must point to a sic-escrow checkout with DeployLocal.s.sol and foundry.lock.' >&2
+    exit 2
+fi
+
+. "$REPO_ROOT/scripts/prepare_foundry.sh"
+mkdir -p "$ART"
 
 # DeployLocal also sets the default caps and mints 10,000 mock USDC to Anvil #3.
 # Keep compiler and broadcaster output out of stdout; it is useful for debugging.
-(
-    cd "$UPSTREAM"
+if ! (
+    cd "$UPSTREAM" || exit 1
+    prepare_foundry || exit 1
     PRIVATE_KEY="$ANVIL_DEPLOYER_KEY" forge script script/DeployLocal.s.sol:DeployLocal \
         --broadcast \
         --rpc-url "$RPC_URL" \
         --non-interactive
-) >"$ART/deploy.log" 2>&1
+) >"$ART/deploy.log" 2>&1; then
+    printf 'Deployment failed; see %s (on NixOS, set FOUNDRY_SOLC to native solc 0.8.26).\n' "$ART/deploy.log" >&2
+    exit 1
+fi
 
 DEPLOY_JSON="$UPSTREAM/broadcast/DeployLocal.s.sol/$CHAIN_ID/run-latest.json"
 if ! ADDRESS_LINES="$(python3 - "$DEPLOY_JSON" <<'PY'
@@ -93,7 +108,7 @@ for address in "$USDC_ADDRESS" "$ESCROW_ADDRESS"; do
 done
 
 umask 077
-printf 'SIC_RPC_URL=%s\nSIC_USDC_ADDRESS=%s\nSIC_ESCROW_ADDRESS=%s\n' \
+printf 'SIC_RPC_URL=%q\nSIC_USDC_ADDRESS=%q\nSIC_ESCROW_ADDRESS=%q\n' \
     "$RPC_URL" "$USDC_ADDRESS" "$ESCROW_ADDRESS" >"$ART/deploy.env.tmp"
 chmod 600 "$ART/deploy.env.tmp"
 mv -f "$ART/deploy.env.tmp" "$ART/deploy.env"

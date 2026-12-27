@@ -21,20 +21,33 @@ git clone https://github.com/lazarus426666/sic-escrow-crewai
 cd sic-escrow-crewai
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env   # fill in your values
 ```
 
-Requires Python >= 3.10, Node.js (for `npx -y sic-escrow-mcp`), and `anvil` for the local demo.
+## Quickstart (local Anvil, one command)
 
-## Quickstart (offline, one command)
+Prerequisites: Python 3.10+, Git, Foundry (`anvil`, `forge`, `cast`), and
+Node.js with `npx`. Start Anvil with its default test accounts before running
+this command. No `.env`, upstream checkout, or LLM API key is required for the demo.
+The first run needs network access to download contracts, build dependencies,
+and the pinned MCP server.
 
 ```bash
-./run.sh          # boots anvil if available, deploys local contracts, runs the crew round trip
-make dry-run      # argument validation only — no transactions
+./run.sh
 ```
 
-`--offline` swaps the CrewAI LLM for a deterministic scripted stub, so the demo is
-reproducible in CI and prints every on-chain step.
+The runner deploys fresh mock USDC and escrow contracts, then prints post →
+claim → submit → accept and verifies the worker received `0.995000` mock USDC.
+It uses deterministic MCP tool calls without LLM inference.
+
+- `SIC_RPC_URL` defaults to `http://127.0.0.1:8545`. Set it for Anvil on a
+  different local port; both deployment and the demo use this endpoint.
+- When `SIC_UPSTREAM_DIR` is unset, the runner fetches a pinned public
+  upstream commit into a temporary checkout and removes it after deployment.
+  To reuse a checkout, set `SIC_UPSTREAM_DIR` to that same revision. No manual
+  dependency setup is needed: missing libraries are fetched at the revisions
+  in `foundry.lock`. Existing libraries must already match the lockfile.
+- On NixOS, put a working `solc-0.8.26` (or `solc` reporting version `0.8.26`)
+  on `PATH`, or set `FOUNDRY_SOLC` to the absolute path of that native binary.
 
 ## Demo output
 
@@ -71,7 +84,8 @@ Read tools are always registered. Write tools register only when `SIC_MCP_ALLOW_
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `SIC_RPC_URL` | yes | JSON-RPC endpoint (default `http://127.0.0.1:8545`) |
+| `SIC_RPC_URL` | no for demo | JSON-RPC endpoint (demo default `http://127.0.0.1:8545`) |
+| `SIC_UPSTREAM_DIR` | no | Reuse a checkout of the pinned upstream contract repo |
 | `SIC_ESCROW_ADDRESS` | yes | deployed escrow contract |
 | `SIC_USDC_ADDRESS` | yes | mock USDC contract |
 | `SIC_PRIVATE_KEY` | write only | signer key; never printed or persisted |
@@ -96,5 +110,4 @@ make test    # stdlib + a fake MCP server; no network, no npm install
 
 ## Limitations
 
-- The offline demo needs `anvil` + `forge` (Foundry) to run the real local two-party round trip; otherwise it falls back to `--dry-run`.
 - A Base mainnet round trip requires a live `sic-escrow-mcp` server (`npx -y sic-escrow-mcp`), deployed contracts and `SIC_MAINNET=true`; write tools pass arguments through generically so the server remains the source of truth for argument validation.
